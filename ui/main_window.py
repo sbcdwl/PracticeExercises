@@ -2,8 +2,10 @@ from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout,
     QPushButton, QLabel, QComboBox,
     QMessageBox, QHBoxLayout,
-    QTabWidget, QFileDialog
+    QTabWidget, QFileDialog, QToolBar, QAction
 )
+
+from PyQt5.QtCore import Qt
 
 from core.quiz_engine import QuizEngine
 from db import repository
@@ -21,11 +23,54 @@ class MainWindow(QMainWindow):
         self.answered = False
         self.file_path = None
 
+        # ===== 工具栏 =====
+        self.init_toolbar()
+
+        # ===== 主界面 =====
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
 
         self.init_quiz_tab()
         self.init_import_tab()
+
+    # =========================
+    # 工具栏（新增）
+    # =========================
+    def init_toolbar(self):
+        toolbar = QToolBar("工具栏")
+        self.addToolBar(toolbar)
+
+        reset_action = QAction("清空数据库", self)
+        reset_action.triggered.connect(self.reset_database)
+
+        toolbar.addAction(reset_action)
+
+    # =========================
+    # 清空数据库（核心新增）
+    # =========================
+    def reset_database(self):
+        reply = QMessageBox.question(
+            self,
+            "危险操作确认",
+            "确定要清空所有题库数据吗？该操作不可恢复！",
+            QMessageBox.Yes | QMessageBox.No
+        )
+
+        if reply == QMessageBox.Yes:
+            conn = repository.get_conn()
+            cur = conn.cursor()
+
+            cur.execute("DELETE FROM questions")
+            cur.execute("DELETE FROM wrong_questions")
+
+            conn.commit()
+            conn.close()
+
+            QMessageBox.information(self, "完成", "数据库已清空")
+
+            # 刷新科目
+            self.subject_box.clear()
+            self.subject_box.addItems(self.get_subject_list())
 
     # =========================
     # 刷题 TAB
@@ -56,7 +101,6 @@ class MainWindow(QMainWindow):
         self.stats_label = QLabel("正确率：0% | 进度：0/0")
         layout.addWidget(self.stats_label)
 
-        # ===== 选项按钮 =====
         self.option_buttons = {}
 
         for opt in ["A", "B", "C", "D"]:
@@ -65,7 +109,6 @@ class MainWindow(QMainWindow):
             self.option_buttons[opt] = btn
             layout.addWidget(btn)
 
-        # ===== 控制 =====
         control = QHBoxLayout()
 
         self.prev_btn = QPushButton("上一题")
@@ -83,29 +126,25 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.quiz_tab, "刷题")
 
     # =========================
-    # 导入 TAB（文件版）
+    # 导入 TAB
     # =========================
     def init_import_tab(self):
         self.import_tab = QWidget()
         layout = QVBoxLayout()
 
-        # 文件路径显示
         self.file_label = QLabel("未选择文件")
         layout.addWidget(self.file_label)
 
-        # 选择文件按钮
         self.select_file_btn = QPushButton("选择题库文件")
         self.select_file_btn.clicked.connect(self.select_file)
         layout.addWidget(self.select_file_btn)
 
-        # 科目选择
         layout.addWidget(QLabel("选择科目"))
 
         self.import_subject_box = QComboBox()
         self.import_subject_box.addItems(self.get_subject_list())
         layout.addWidget(self.import_subject_box)
 
-        # 导入按钮
         self.import_btn = QPushButton("开始导入")
         self.import_btn.clicked.connect(self.import_file)
         layout.addWidget(self.import_btn)
@@ -144,7 +183,6 @@ class MainWindow(QMainWindow):
 
         QMessageBox.information(self, "完成", f"导入 {count} 道题")
 
-        # 更新科目列表
         self.subject_box.clear()
         self.subject_box.addItems(self.get_subject_list())
 
