@@ -25,20 +25,35 @@ class MainWindow(QMainWindow):
 
         self.layout = QVBoxLayout()
 
+        # ===== 标题 =====
         self.title_label = QLabel("选择科目")
         self.layout.addWidget(self.title_label)
 
-        # ===== 动态科目 =====
+        # ===== 科目 =====
         self.subject_box = QComboBox()
         self.load_subjects()
         self.layout.addWidget(self.subject_box)
 
+        # ===== 模式 =====
+        self.mode_label = QLabel("刷题模式")
+        self.layout.addWidget(self.mode_label)
+
+        self.mode_box = QComboBox()
+        self.mode_box.addItems(["全部题库", "错题模式"])
+        self.layout.addWidget(self.mode_box)
+
+        # ===== 开始按钮 =====
         self.start_btn = QPushButton("开始刷题")
         self.start_btn.clicked.connect(self.start_quiz)
         self.layout.addWidget(self.start_btn)
 
+        # ===== 题目 =====
         self.question_label = QLabel("")
         self.layout.addWidget(self.question_label)
+
+        # ===== 统计 =====
+        self.stats_label = QLabel("正确率：0% | 进度：0/0")
+        self.layout.addWidget(self.stats_label)
 
         # ===== 选项按钮 =====
         self.option_buttons = {}
@@ -60,12 +75,16 @@ class MainWindow(QMainWindow):
         self.next_btn.clicked.connect(self.next_question)
         control_layout.addWidget(self.next_btn)
 
+        self.clear_wrong_btn = QPushButton("清空错题")
+        self.clear_wrong_btn.clicked.connect(self.clear_wrong)
+        control_layout.addWidget(self.clear_wrong_btn)
+
         self.layout.addLayout(control_layout)
 
         central_widget.setLayout(self.layout)
 
     # =====================
-    # 动态加载科目
+    # 科目加载
     # =====================
     def load_subjects(self):
         rows = repository.get_all_questions()
@@ -81,10 +100,16 @@ class MainWindow(QMainWindow):
     # =====================
     def start_quiz(self):
         subject = self.subject_box.currentText()
+        mode = self.mode_box.currentText()
 
-        self.engine = QuizEngine(subject=subject)
+        only_wrong = (mode == "错题模式")
+
+        self.engine = QuizEngine(
+            subject=subject,
+            only_wrong=only_wrong
+        )
+
         self.answered = False
-
         self.show_question()
 
     # =====================
@@ -95,16 +120,22 @@ class MainWindow(QMainWindow):
 
         if not q:
             self.question_label.setText("没有题目")
+
+            for btn in self.option_buttons.values():
+                btn.setEnabled(False)
+
+            self.update_stats()
             return
 
         self.question_label.setText(q[2])
 
-        # 重置状态
         self.answered = False
 
         for btn in self.option_buttons.values():
             btn.setEnabled(True)
             btn.setStyleSheet("")
+
+        self.update_stats()
 
     # =====================
     # 答题
@@ -121,18 +152,18 @@ class MainWindow(QMainWindow):
 
         result = self.engine.check_answer(choice)
 
-        # 标记颜色
         for opt, btn in self.option_buttons.items():
             if opt == correct:
                 btn.setStyleSheet("background-color: green")
             elif opt == choice:
                 btn.setStyleSheet("background-color: red")
 
-        # 锁定按钮
         for btn in self.option_buttons.values():
             btn.setEnabled(False)
 
         self.answered = True
+
+        self.update_stats()
 
         if result:
             QMessageBox.information(self, "结果", "回答正确")
@@ -154,3 +185,29 @@ class MainWindow(QMainWindow):
         if self.engine:
             self.engine.prev_question()
             self.show_question()
+
+    # =====================
+    # 错题清空
+    # =====================
+    def clear_wrong(self):
+        rows = repository.get_wrong_questions()
+
+        for r in rows:
+            repository.delete_wrong_question(r[1])
+
+        QMessageBox.information(self, "提示", "错题已清空")
+
+    # =====================
+    # 统计更新
+    # =====================
+    def update_stats(self):
+        if not self.engine:
+            self.stats_label.setText("正确率：0% | 进度：0/0")
+            return
+
+        acc = self.engine.accuracy()
+        cur, total = self.engine.progress()
+
+        self.stats_label.setText(
+            f"正确率：{acc}% | 进度：{cur}/{total}"
+        )

@@ -8,15 +8,19 @@ class QuizEngine:
 
         self.subject = subject
         self.only_wrong = only_wrong
+
         self.index = 0
         self.questions = []
+
+        # 统计
+        self.correct_count = 0
+        self.total_answered = 0
 
         self.load_questions()
 
     def load_questions(self):
         if self.only_wrong:
             wrongs = repository.get_wrong_questions()
-
             ids = [w[1] for w in wrongs]
 
             self.questions = [
@@ -32,25 +36,19 @@ class QuizEngine:
 
         self.index = 0
 
-    def has_next(self):
-        return self.index < len(self.questions) - 1
-
-    def has_prev(self):
-        return self.index > 0
-
     def current_question(self):
         if not self.questions:
             return None
         return self.questions[self.index]
 
     def next_question(self):
-        if self.has_next():
+        if self.index < len(self.questions) - 1:
             self.index += 1
             return self.current_question()
         return None
 
     def prev_question(self):
-        if self.has_prev():
+        if self.index > 0:
             self.index -= 1
             return self.current_question()
         return None
@@ -62,7 +60,21 @@ class QuizEngine:
 
         correct = (answer == q[7])
 
-        if not correct:
+        self.total_answered += 1
+
+        if correct:
+            self.correct_count += 1
+        else:
             repository.add_wrong_question(q[0])
 
         return correct
+
+    def accuracy(self):
+        if self.total_answered == 0:
+            return 0
+        return round(self.correct_count / self.total_answered * 100, 2)
+
+    def progress(self):
+        if not self.questions:
+            return (0, 0)
+        return (self.index + 1, len(self.questions))
