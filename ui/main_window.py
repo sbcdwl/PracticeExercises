@@ -5,6 +5,7 @@ from PyQt5.QtWidgets import (
 
 from core.quiz_engine import QuizEngine
 from db import repository
+from services.import_service import ImportService
 
 
 class MainWindow(QMainWindow):
@@ -12,10 +13,11 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         self.setWindowTitle("刷题系统")
-        self.setGeometry(200, 200, 600, 400)
+        self.setGeometry(200, 200, 700, 600)
 
         self.engine = None
         self.answered = False
+        self.import_service = ImportService()
 
         self.init_ui()
 
@@ -25,24 +27,21 @@ class MainWindow(QMainWindow):
 
         self.layout = QVBoxLayout()
 
-        # ===== 标题 =====
-        self.title_label = QLabel("选择科目")
-        self.layout.addWidget(self.title_label)
-
         # ===== 科目 =====
+        self.layout.addWidget(QLabel("选择科目"))
+
         self.subject_box = QComboBox()
         self.load_subjects()
         self.layout.addWidget(self.subject_box)
 
         # ===== 模式 =====
-        self.mode_label = QLabel("刷题模式")
-        self.layout.addWidget(self.mode_label)
+        self.layout.addWidget(QLabel("刷题模式"))
 
         self.mode_box = QComboBox()
         self.mode_box.addItems(["全部题库", "错题模式"])
         self.layout.addWidget(self.mode_box)
 
-        # ===== 开始按钮 =====
+        # ===== 开始 =====
         self.start_btn = QPushButton("开始刷题")
         self.start_btn.clicked.connect(self.start_quiz)
         self.layout.addWidget(self.start_btn)
@@ -64,7 +63,7 @@ class MainWindow(QMainWindow):
             self.option_buttons[opt] = btn
             self.layout.addWidget(btn)
 
-        # ===== 控制按钮 =====
+        # ===== 控制 =====
         control_layout = QHBoxLayout()
 
         self.prev_btn = QPushButton("上一题")
@@ -88,11 +87,7 @@ class MainWindow(QMainWindow):
     # =====================
     def load_subjects(self):
         rows = repository.get_all_questions()
-
-        subjects = set()
-        for r in rows:
-            subjects.add(r[1])
-
+        subjects = set(r[1] for r in rows)
         self.subject_box.addItems(list(subjects))
 
     # =====================
@@ -102,18 +97,16 @@ class MainWindow(QMainWindow):
         subject = self.subject_box.currentText()
         mode = self.mode_box.currentText()
 
-        only_wrong = (mode == "错题模式")
-
         self.engine = QuizEngine(
             subject=subject,
-            only_wrong=only_wrong
+            only_wrong=(mode == "错题模式")
         )
 
         self.answered = False
         self.show_question()
 
     # =====================
-    # 显示题目
+    # 显示题目（核心修复）
     # =====================
     def show_question(self):
         q = self.engine.current_question()
@@ -127,25 +120,40 @@ class MainWindow(QMainWindow):
             self.update_stats()
             return
 
+        # 题干
         self.question_label.setText(q[2])
 
         self.answered = False
 
-        for btn in self.option_buttons.values():
+        # 选项映射
+        option_map = {
+            "A": q[3],
+            "B": q[4],
+            "C": q[5],
+            "D": q[6]
+        }
+
+        for opt, btn in self.option_buttons.items():
             btn.setEnabled(True)
             btn.setStyleSheet("")
+
+            # ✔ UI显示 + 绑定逻辑值
+            btn.setText(f"{opt}. {option_map[opt]}")
+            btn.setProperty("answer_key", opt)
 
         self.update_stats()
 
     # =====================
-    # 答题
+    # 答题（最终修复）
     # =====================
     def make_choice(self):
         if not self.engine or self.answered:
             return
 
         sender = self.sender()
-        choice = sender.text()
+
+        # ✔ 关键：从绑定属性取值（不是截字符串）
+        choice = sender.property("answer_key")
 
         q = self.engine.current_question()
         correct = q[7]
@@ -162,43 +170,35 @@ class MainWindow(QMainWindow):
             btn.setEnabled(False)
 
         self.answered = True
-
         self.update_stats()
 
-        if result:
-            QMessageBox.information(self, "结果", "回答正确")
-        else:
-            QMessageBox.information(self, "结果", "回答错误")
+        QMessageBox.information(self, "结果", "正确" if result else "错误")
 
     # =====================
-    # 下一题
+    # 切题
     # =====================
     def next_question(self):
         if self.engine:
             self.engine.next_question()
             self.show_question()
 
-    # =====================
-    # 上一题
-    # =====================
     def prev_question(self):
         if self.engine:
             self.engine.prev_question()
             self.show_question()
 
     # =====================
-    # 错题清空
+    # 清空错题
     # =====================
     def clear_wrong(self):
         rows = repository.get_wrong_questions()
-
         for r in rows:
             repository.delete_wrong_question(r[1])
 
         QMessageBox.information(self, "提示", "错题已清空")
 
     # =====================
-    # 统计更新
+    # 统计
     # =====================
     def update_stats(self):
         if not self.engine:
@@ -208,6 +208,4 @@ class MainWindow(QMainWindow):
         acc = self.engine.accuracy()
         cur, total = self.engine.progress()
 
-        self.stats_label.setText(
-            f"正确率：{acc}% | 进度：{cur}/{total}"
-        )
+        self.stats_label.setText(f"正确率：{acc}% | 进度：{cur}/{total}")
