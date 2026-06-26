@@ -2,24 +2,24 @@ from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout,
     QPushButton, QLabel, QComboBox,
     QMessageBox, QHBoxLayout,
-    QTabWidget, QTextEdit
+    QTabWidget, QFileDialog
 )
 
 from core.quiz_engine import QuizEngine
 from db import repository
-from services.import_service import ImportService
+from importers.file_importer import FileImporter
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("刷题系统 v1.0")
+        self.setWindowTitle("刷题系统 Pro")
         self.setGeometry(200, 200, 800, 600)
 
         self.engine = None
         self.answered = False
-        self.import_service = ImportService()
+        self.file_path = None
 
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -28,18 +28,20 @@ class MainWindow(QMainWindow):
         self.init_import_tab()
 
     # =========================
-    # TAB 1：刷题
+    # 刷题 TAB
     # =========================
     def init_quiz_tab(self):
         self.quiz_tab = QWidget()
         layout = QVBoxLayout()
 
         layout.addWidget(QLabel("选择科目"))
+
         self.subject_box = QComboBox()
         self.load_subjects()
         layout.addWidget(self.subject_box)
 
-        layout.addWidget(QLabel("模式"))
+        layout.addWidget(QLabel("刷题模式"))
+
         self.mode_box = QComboBox()
         self.mode_box.addItems(["全部题库", "错题模式"])
         layout.addWidget(self.mode_box)
@@ -54,13 +56,16 @@ class MainWindow(QMainWindow):
         self.stats_label = QLabel("正确率：0% | 进度：0/0")
         layout.addWidget(self.stats_label)
 
+        # ===== 选项按钮 =====
         self.option_buttons = {}
+
         for opt in ["A", "B", "C", "D"]:
             btn = QPushButton(opt)
             btn.clicked.connect(self.make_choice)
             self.option_buttons[opt] = btn
             layout.addWidget(btn)
 
+        # ===== 控制 =====
         control = QHBoxLayout()
 
         self.prev_btn = QPushButton("上一题")
@@ -78,31 +83,70 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.quiz_tab, "刷题")
 
     # =========================
-    # TAB 2：导入
+    # 导入 TAB（文件版）
     # =========================
     def init_import_tab(self):
         self.import_tab = QWidget()
         layout = QVBoxLayout()
 
-        layout.addWidget(QLabel("Markdown导入"))
+        # 文件路径显示
+        self.file_label = QLabel("未选择文件")
+        layout.addWidget(self.file_label)
 
-        self.import_text = QTextEdit()
-        layout.addWidget(self.import_text)
+        # 选择文件按钮
+        self.select_file_btn = QPushButton("选择题库文件")
+        self.select_file_btn.clicked.connect(self.select_file)
+        layout.addWidget(self.select_file_btn)
+
+        # 科目选择
+        layout.addWidget(QLabel("选择科目"))
 
         self.import_subject_box = QComboBox()
         self.import_subject_box.addItems(self.get_subject_list())
         layout.addWidget(self.import_subject_box)
 
-        self.import_btn = QPushButton("导入Markdown")
-        self.import_btn.clicked.connect(self.import_markdown)
+        # 导入按钮
+        self.import_btn = QPushButton("开始导入")
+        self.import_btn.clicked.connect(self.import_file)
         layout.addWidget(self.import_btn)
-
-        self.regex_btn = QPushButton("正则导入")
-        self.regex_btn.clicked.connect(self.import_regex)
-        layout.addWidget(self.regex_btn)
 
         self.import_tab.setLayout(layout)
         self.tabs.addTab(self.import_tab, "导入")
+
+    # =========================
+    # 文件选择
+    # =========================
+    def select_file(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择题库文件",
+            "",
+            "Text Files (*.txt *.md)"
+        )
+
+        if file_path:
+            self.file_path = file_path
+            self.file_label.setText(file_path)
+
+    # =========================
+    # 文件导入
+    # =========================
+    def import_file(self):
+        if not self.file_path:
+            QMessageBox.warning(self, "错误", "请先选择文件")
+            return
+
+        subject = self.import_subject_box.currentText()
+
+        importer = FileImporter(subject)
+
+        count = importer.import_file(self.file_path)
+
+        QMessageBox.information(self, "完成", f"导入 {count} 道题")
+
+        # 更新科目列表
+        self.subject_box.clear()
+        self.subject_box.addItems(self.get_subject_list())
 
     # =========================
     # 刷题逻辑
@@ -165,42 +209,17 @@ class MainWindow(QMainWindow):
         self.answered = True
 
     def next_question(self):
-        self.engine.next_question()
-        self.show_question()
+        if self.engine:
+            self.engine.next_question()
+            self.show_question()
 
     def prev_question(self):
-        self.engine.prev_question()
-        self.show_question()
+        if self.engine:
+            self.engine.prev_question()
+            self.show_question()
 
     # =========================
-    # 导入逻辑
-    # =========================
-    def import_markdown(self):
-        content = self.import_text.toPlainText()
-        subject = self.import_subject_box.currentText()
-
-        count = self.import_service.import_markdown(content, subject)
-
-        QMessageBox.information(self, "完成", f"导入 {count} 道题")
-
-        self.subject_box.clear()
-        self.subject_box.addItems(self.get_subject_list())
-
-    def import_regex(self):
-        content = self.import_text.toPlainText()
-
-        from PyQt5.QtWidgets import QInputDialog
-        pattern, ok = QInputDialog.getText(self, "正则", "请输入正则")
-
-        if not ok:
-            return
-
-        count = self.import_service.import_regex(content, pattern)
-
-        QMessageBox.information(self, "完成", f"导入 {count} 道题")
-
-    # =========================
-    # 数据
+    # 工具函数
     # =========================
     def load_subjects(self):
         rows = repository.get_all_questions()
