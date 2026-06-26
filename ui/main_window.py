@@ -5,8 +5,6 @@ from PyQt5.QtWidgets import (
     QTabWidget, QFileDialog, QToolBar, QAction
 )
 
-from PyQt5.QtCore import Qt
-
 from core.quiz_engine import QuizEngine
 from db import repository
 from importers.file_importer import FileImporter
@@ -23,10 +21,8 @@ class MainWindow(QMainWindow):
         self.answered = False
         self.file_path = None
 
-        # ===== 工具栏 =====
         self.init_toolbar()
 
-        # ===== 主界面 =====
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
 
@@ -34,7 +30,7 @@ class MainWindow(QMainWindow):
         self.init_import_tab()
 
     # =========================
-    # 工具栏（新增）
+    # 工具栏
     # =========================
     def init_toolbar(self):
         toolbar = QToolBar("工具栏")
@@ -46,7 +42,7 @@ class MainWindow(QMainWindow):
         toolbar.addAction(reset_action)
 
     # =========================
-    # 清空数据库（核心新增）
+    # 清空数据库（修复版）
     # =========================
     def reset_database(self):
         reply = QMessageBox.question(
@@ -57,23 +53,15 @@ class MainWindow(QMainWindow):
         )
 
         if reply == QMessageBox.Yes:
-            conn = repository.get_conn()
-            cur = conn.cursor()
-
-            cur.execute("DELETE FROM questions")
-            cur.execute("DELETE FROM wrong_questions")
-
-            conn.commit()
-            conn.close()
+            repository.clear_all()
 
             QMessageBox.information(self, "完成", "数据库已清空")
 
-            # 刷新科目
             self.subject_box.clear()
             self.subject_box.addItems(self.get_subject_list())
 
     # =========================
-    # 刷题 TAB
+    # 刷题TAB
     # =========================
     def init_quiz_tab(self):
         self.quiz_tab = QWidget()
@@ -126,7 +114,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.quiz_tab, "刷题")
 
     # =========================
-    # 导入 TAB
+    # 导入TAB
     # =========================
     def init_import_tab(self):
         self.import_tab = QWidget()
@@ -186,6 +174,9 @@ class MainWindow(QMainWindow):
         self.subject_box.clear()
         self.subject_box.addItems(self.get_subject_list())
 
+        self.import_subject_box.clear()
+        self.import_subject_box.addItems(self.get_subject_list())
+
     # =========================
     # 刷题逻辑
     # =========================
@@ -206,6 +197,7 @@ class MainWindow(QMainWindow):
 
         if not q:
             self.question_label.setText("没有题目")
+            self.update_stats()
             return
 
         self.question_label.setText(q[2])
@@ -222,6 +214,8 @@ class MainWindow(QMainWindow):
             btn.setStyleSheet("")
             btn.setText(f"{opt}. {option_map[opt]}")
             btn.setProperty("answer_key", opt)
+
+        self.update_stats()
 
     def make_choice(self):
         if not self.engine or self.answered:
@@ -246,18 +240,22 @@ class MainWindow(QMainWindow):
 
         self.answered = True
 
+        self.update_stats()
+
     def next_question(self):
         if self.engine:
             self.engine.next_question()
+            self.answered = False
             self.show_question()
 
     def prev_question(self):
         if self.engine:
             self.engine.prev_question()
+            self.answered = False
             self.show_question()
 
     # =========================
-    # 工具函数
+    # 数据
     # =========================
     def load_subjects(self):
         rows = repository.get_all_questions()
@@ -267,3 +265,16 @@ class MainWindow(QMainWindow):
     def get_subject_list(self):
         rows = repository.get_all_questions()
         return list(set(r[1] for r in rows)) or ["Default"]
+
+    # =========================
+    # 统计（修复关键点）
+    # =========================
+    def update_stats(self):
+        if not self.engine:
+            self.stats_label.setText("正确率：0% | 进度：0/0")
+            return
+
+        acc = self.engine.accuracy()
+        cur, total = self.engine.progress()
+
+        self.stats_label.setText(f"正确率：{acc}% | 进度：{cur}/{total}")

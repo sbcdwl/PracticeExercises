@@ -1,89 +1,101 @@
-from db.database import get_connection
+import sqlite3
 from datetime import datetime
 
+DB_PATH = "app.db"
 
-# =========================
-# 题库相关
-# =========================
 
-def add_question(subject, stem, option_a, option_b, option_c, option_d, answer, explanation=None):
+def get_connection():
+    conn = sqlite3.connect(DB_PATH)
+    return conn
+
+
+def init_db():
     conn = get_connection()
-    cursor = conn.cursor()
+    cur = conn.cursor()
 
-    cursor.execute("""
-        INSERT INTO question
-        (subject, stem, option_a, option_b, option_c, option_d, answer, explanation)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS questions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subject TEXT,
+        stem TEXT,
+        option_a TEXT,
+        option_b TEXT,
+        option_c TEXT,
+        option_d TEXT,
+        answer TEXT,
+        explanation TEXT
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS wrong_questions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        question_id INTEGER,
+        wrong_count INTEGER DEFAULT 1,
+        last_time TEXT
+    )
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+# =========================
+# 基础查询
+# =========================
+def get_all_questions():
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("SELECT * FROM questions")
+    rows = cur.fetchall()
+
+    conn.close()
+    return rows
+
+
+# =========================
+# 插入题目
+# =========================
+def add_question(subject, stem, option_a, option_b, option_c, option_d, answer, explanation=""):
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+    INSERT INTO questions
+    (subject, stem, option_a, option_b, option_c, option_d, answer, explanation)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, (subject, stem, option_a, option_b, option_c, option_d, answer, explanation))
 
     conn.commit()
     conn.close()
 
 
-def get_all_questions():
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("SELECT * FROM question")
-    rows = cursor.fetchall()
-
-    conn.close()
-    return rows
-
-
-def get_questions_by_subject(subject):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT * FROM question WHERE subject=?
-    """, (subject,))
-
-    rows = cursor.fetchall()
-    conn.close()
-    return rows
-
-
-def get_question_by_id(qid):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT * FROM question WHERE id=?
-    """, (qid,))
-
-    row = cursor.fetchone()
-    conn.close()
-    return row
-
-
 # =========================
 # 错题系统
 # =========================
-
-def add_wrong_question(question_id):
+def add_wrong(question_id):
     conn = get_connection()
-    cursor = conn.cursor()
+    cur = conn.cursor()
 
-    cursor.execute("""
-        SELECT id, wrong_count FROM wrong_question
-        WHERE question_id=?
+    cur.execute("""
+    SELECT wrong_count FROM wrong_questions WHERE question_id=?
     """, (question_id,))
 
-    row = cursor.fetchone()
+    row = cur.fetchone()
 
     if row:
-        cursor.execute("""
-            UPDATE wrong_question
-            SET wrong_count = wrong_count + 1,
-                last_wrong_time = ?
-            WHERE question_id = ?
+        cur.execute("""
+        UPDATE wrong_questions
+        SET wrong_count = wrong_count + 1,
+            last_time = ?
+        WHERE question_id = ?
         """, (datetime.now().isoformat(), question_id))
     else:
-        cursor.execute("""
-            INSERT INTO wrong_question (question_id, wrong_count, last_wrong_time)
-            VALUES (?, ?, ?)
-        """, (question_id, 1, datetime.now().isoformat()))
+        cur.execute("""
+        INSERT INTO wrong_questions (question_id, wrong_count, last_time)
+        VALUES (?, 1, ?)
+        """, (question_id, datetime.now().isoformat()))
 
     conn.commit()
     conn.close()
@@ -91,40 +103,34 @@ def add_wrong_question(question_id):
 
 def get_wrong_questions():
     conn = get_connection()
-    cursor = conn.cursor()
+    cur = conn.cursor()
 
-    cursor.execute("""
-        SELECT * FROM wrong_question
-    """)
+    cur.execute("SELECT * FROM wrong_questions")
+    rows = cur.fetchall()
 
-    rows = cursor.fetchall()
     conn.close()
     return rows
 
 
 def delete_wrong_question(question_id):
     conn = get_connection()
-    cursor = conn.cursor()
+    cur = conn.cursor()
 
-    cursor.execute("""
-        DELETE FROM wrong_question
-        WHERE question_id=?
-    """, (question_id,))
+    cur.execute("DELETE FROM wrong_questions WHERE question_id=?", (question_id,))
 
     conn.commit()
     conn.close()
 
 
-def is_wrong_question(question_id):
+# =========================
+# 清库（你刚刚缺的函数）
+# =========================
+def clear_all():
     conn = get_connection()
-    cursor = conn.cursor()
+    cur = conn.cursor()
 
-    cursor.execute("""
-        SELECT 1 FROM wrong_question
-        WHERE question_id=?
-    """, (question_id,))
+    cur.execute("DELETE FROM questions")
+    cur.execute("DELETE FROM wrong_questions")
 
-    result = cursor.fetchone()
+    conn.commit()
     conn.close()
-
-    return result is not None
